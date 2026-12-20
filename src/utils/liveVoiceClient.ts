@@ -41,10 +41,31 @@ function base64Pcm24ToFloat32(base64: string): Float32Array<ArrayBuffer> {
   return float32;
 }
 
+function downsampleTo16k(input: Float32Array, inputSampleRate: number): Float32Array {
+  if (inputSampleRate === 16000) {
+    return input;
+  }
+  const ratio = inputSampleRate / 16000;
+  const outputLength = Math.floor(input.length / ratio);
+  const output = new Float32Array(outputLength);
+  for (let i = 0; i < outputLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(input.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      sum += input[j];
+      count++;
+    }
+    output[i] = count > 0 ? sum / count : input[start] || 0;
+  }
+  return output;
+}
+
 /**
  * Starts a real-time bidirectional Gemini Live Voice session:
  * 1. Mints an ephemeral signed session token from POST /api/voice/session-token
- * 2. Captures WebRTC microphone audio at 16kHz PCM
+ * 2. Captures WebRTC microphone audio at 16kHz PCM (2048-sample frames to stay compact & low-latency)
  * 3. Streams bidirectionally over /ws/live?token=... and schedules gapless 24kHz PCM playback
  */
 export async function connectLiveVoiceSession(
@@ -78,20 +99,32 @@ export async function connectLiveVoiceSession(
     },
   });
 
+  let inputAudioCtx: AudioContext;
+  try {
+    inputAudioCtx = new AudioContext({ sampleRate: 16000 });
+  } catch {
+    inputAudioCtx = new AudioContext();
+  }
+  const outputAudioCtx = new AudioContext({ sampleRate: 24000 });
+  void inputAudioCtx.resume().catch(() => {});
+  void outputAudioCtx.resume().catch(() => {});
+
   const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const wsUrl = `${wsProto}//${window.location.host}${tokenData.wsPath || '/ws/live'}?token=${encodeURIComponent(
     tokenData.token
   )}`;
   const ws = new WebSocket(wsUrl);
 
-  const inputAudioCtx = new AudioContext({ sampleRate: 16000 });
-  const outputAudioCtx = new AudioContext({ sampleRate: 24000 });
   const source = inputAudioCtx.createMediaStreamSource(stream);
-  const processor = inputAudioCtx.createScriptProcessor(4096, 1, 1);
+  // 2048 samples @ 16kHz = 4096 bytes raw PCM (~5.5 KB base64 JSON), safely below Tomcat's 8 KB default buffer
+  const processor = inputAudioCtx.createScriptProcessor(2048, 1, 1);
 
   let nextStartTime = 0;
   let activeSources: AudioBufferSourceNode[] = [];
   let closed = false;
+  let userInitiatedClose = false;
+  let backendReady = false;
+  let reportedError = false;
 
   const stopPlaybackQueue = () => {
     for (const node of activeSources) {
@@ -110,6 +143,7 @@ export async function connectLiveVoiceSession(
     closed = true;
     stopPlaybackQueue();
     try {
+      processor.onaudioprocess = null;
       processor.disconnect();
       source.disconnect();
     } catch {
@@ -119,18 +153,27 @@ export async function connectLiveVoiceSession(
     void inputAudioCtx.close().catch(() => {});
     void outputAudioCtx.close().catch(() => {});
     if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-      ws.close();
+      ws.close(1000, 'Client closed');
     }
     callbacks.onClose();
   };
 
   ws.onopen = () => {
+    void inputAudioCtx.resume().catch(() => {});
+    void outputAudioCtx.resume().catch(() => {});
     source.connect(processor);
     processor.connect(inputAudioCtx.destination);
     processor.onaudioprocess = (event) => {
-      if (closed || ws.readyState !== WebSocket.OPEN) return;
-      const samples = event.inputBuffer.getChannelData(0);
-      ws.send(JSON.stringify({ audio: float32ToPcm16Base64(samples) }));
+      if (closed || !backendReady || ws.readyState !== WebSocket.OPEN) return;
+      const raw = event.inputBuffer.getChannelData(0);
+      const resampled = downsampleTo16k(raw, inputAudioCtx.sampleRate);
+      // Chunk into max 2048-sample frames even if hardware sampleRate differs
+      const maxSamples = 2048;
+      for (let offset = 0; offset < resampled.length; offset += maxSamples) {
+        const slice = resampled.subarray(offset, offset + maxSamples);
+        if (slice.length === 0) continue;
+        ws.send(JSON.stringify({ audio: float32ToPcm16Base64(slice) }));
+      }
     };
   };
 
@@ -149,9 +192,11 @@ export async function connectLiveVoiceSession(
         error?: string;
       };
       if (msg.ready || msg.type === 'ready') {
+        backendReady = true;
         callbacks.onReady();
       }
       if (msg.error || (msg.type === 'error' && msg.message)) {
+        reportedError = true;
         callbacks.onError(msg.error || msg.message || 'Live voice error');
       }
       const inText = msg.inputTranscript || (msg.type === 'input_transcript' ? msg.text : undefined);
@@ -167,6 +212,7 @@ export async function connectLiveVoiceSession(
       }
       const audioChunk = msg.audio || (msg.type === 'audio' ? msg.data : undefined);
       if (audioChunk) {
+        void outputAudioCtx.resume().catch(() => {});
         const pcm = base64Pcm24ToFloat32(audioChunk);
         const audioBuffer = outputAudioCtx.createBuffer(1, pcm.length, 24000);
         audioBuffer.copyToChannel(pcm, 0);
@@ -189,13 +235,26 @@ export async function connectLiveVoiceSession(
   };
 
   ws.onerror = () => {
-    callbacks.onError('Live voice connection interrupted.');
+    if (!userInitiatedClose && !reportedError) {
+      reportedError = true;
+      callbacks.onError('Live voice connection interrupted.');
+    }
     cleanup();
   };
 
-  ws.onclose = () => {
+  ws.onclose = (event) => {
+    if (!userInitiatedClose && !reportedError && event.code !== 1000 && event.code !== 1005) {
+      reportedError = true;
+      const reason = event.reason ? `: ${event.reason}` : '';
+      callbacks.onError(`Live voice closed (code ${event.code})${reason}`);
+    }
     cleanup();
   };
 
-  return { disconnect: cleanup };
+  return {
+    disconnect: () => {
+      userInitiatedClose = true;
+      cleanup();
+    },
+  };
 }
