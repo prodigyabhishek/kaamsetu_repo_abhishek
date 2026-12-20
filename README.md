@@ -91,6 +91,33 @@ docker compose --profile cloudrun up --build
 
 ## Deploy to Google Cloud Run with Secret Manager
 
+### Cloud Shell automated deployment
+
+After pulling this repository in Google Cloud Shell, run from the repository root:
+
+```bash
+bash deploy/cloud-shell-deploy.sh
+```
+
+The script enables required APIs, ensures the Firestore database/bucket/Artifact Registry exist,
+creates or updates secrets, grants standard demo IAM roles, limits Cloud Run to 2 instances,
+submits [cloudbuild.yaml](cloudbuild.yaml), and prints the deployed URL. It prompts for a Gemini
+API key; press Enter to keep the latest existing Gemini secret instead.
+
+Set optional overrides before running, for example:
+
+```bash
+export REGION="asia-south1"
+export FIRESTORE_DB="(default)"
+export GCS_BUCKET="$(gcloud config get-value project)-kaamsetu-demo"
+bash deploy/cloud-shell-deploy.sh
+```
+
+The script can require Project Owner/IAM administration and does not configure public Cloud Run
+access or Firebase domains because organization policy and Firebase project selection may differ.
+Review its final output and configure Firebase `firebase-applet-config.json` separately if it
+belongs to a different GCP/Firebase project.
+
 ```bash
 export PROJECT_ID="your-gcp-project-id"
 export REGION="asia-south1"
