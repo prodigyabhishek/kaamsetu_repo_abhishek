@@ -35,20 +35,22 @@ gcloud services enable \
   storage.googleapis.com \
   generativelanguage.googleapis.com
 
-if gcloud firestore databases describe "$FIRESTORE_DB" --format='value(name)' >/dev/null 2>&1; then
+FIRESTORE_NAMES="$(gcloud firestore databases list --format='value(name)' 2>/dev/null || true)"
+if [[ "$FIRESTORE_DB" == "(default)" ]] &&
+   grep -Fqx "projects/$PROJECT_ID/databases/(default)" <<<"$FIRESTORE_NAMES"; then
+  echo "Firestore database (default) already exists."
+elif [[ "$FIRESTORE_DB" != "(default)" ]] &&
+     grep -Fqx "projects/$PROJECT_ID/databases/$FIRESTORE_DB" <<<"$FIRESTORE_NAMES"; then
   echo "Firestore database $FIRESTORE_DB already exists."
+elif [[ "$FIRESTORE_DB" == "(default)" ]]; then
+  echo "Firestore (default) database was not found in the database list."
+  echo "Run 'gcloud firestore databases list' and rerun after confirming the API is ready."
+  exit 1
 else
-  if [[ "$FIRESTORE_DB" == "(default)" ]]; then
-    gcloud firestore databases create \
-      --database="(default)" \
-      --location="$REGION" \
-      --type=firestore-native
-  else
-    gcloud firestore databases create \
-      --database="$FIRESTORE_DB" \
-      --location="$REGION" \
-      --type=firestore-native
-  fi
+  gcloud firestore databases create \
+    --database="$FIRESTORE_DB" \
+    --location="$REGION" \
+    --type=firestore-native
 fi
 
 if ! gcloud storage buckets describe "gs://$GCS_BUCKET" >/dev/null 2>&1; then
