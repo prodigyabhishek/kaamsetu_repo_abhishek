@@ -4,9 +4,18 @@ set -euo pipefail
 
 PROJECT_ID="${PROJECT_ID:-$(gcloud config get-value project)}"
 REGION="${REGION:-asia-south1}"
-FIRESTORE_DB="${FIRESTORE_DB:-'(default)'}"
+FIRESTORE_DB="${FIRESTORE_DB:-"(default)"}"
 GCS_BUCKET="${GCS_BUCKET:-${PROJECT_ID}-kaamsetu-demo}"
 SERVICE_NAME="${SERVICE_NAME:-kaamsetu}"
+
+case "$FIRESTORE_DB" in
+  "'(default)'")
+    FIRESTORE_DB="(default)"
+    ;;
+  "\"(default)\"")
+    FIRESTORE_DB="(default)"
+    ;;
+esac
 
 echo "Project: $PROJECT_ID"
 echo "Region: $REGION"
@@ -26,17 +35,20 @@ gcloud services enable \
   storage.googleapis.com \
   generativelanguage.googleapis.com
 
-if [[ "$FIRESTORE_DB" != "(default)" ]] && ! gcloud firestore databases describe "$FIRESTORE_DB" --format='value(name)' >/dev/null 2>&1; then
-  gcloud firestore databases create \
-    --database="$FIRESTORE_DB" \
-    --location="$REGION" \
-    --type=firestore-native
+if gcloud firestore databases describe "$FIRESTORE_DB" --format='value(name)' >/dev/null 2>&1; then
+  echo "Firestore database $FIRESTORE_DB already exists."
 else
-  gcloud firestore databases describe "(default)" --format='value(name)' >/dev/null 2>&1 || \
+  if [[ "$FIRESTORE_DB" == "(default)" ]]; then
     gcloud firestore databases create \
       --database="(default)" \
       --location="$REGION" \
       --type=firestore-native
+  else
+    gcloud firestore databases create \
+      --database="$FIRESTORE_DB" \
+      --location="$REGION" \
+      --type=firestore-native
+  fi
 fi
 
 if ! gcloud storage buckets describe "gs://$GCS_BUCKET" >/dev/null 2>&1; then
