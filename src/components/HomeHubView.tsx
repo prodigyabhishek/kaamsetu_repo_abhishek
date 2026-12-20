@@ -54,6 +54,14 @@ export function HomeHubView({
       <div className="lg:col-span-8 flex flex-col gap-6">
         {/* Hero & Search */}
         <section className="bg-surface-lowest border border-outline-variant rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
+          <div className="overflow-hidden rounded-[14px] border border-outline-variant/60 bg-surface-low">
+            <img
+              src="/thumbnail-card.jpg"
+              alt="KaamSetu — Multilingual Civic AI Paperwork Guide"
+              className="w-full h-auto block"
+            />
+          </div>
+
           <div className="flex flex-col gap-1.5">
             <h1 className="font-headline text-[26px] sm:text-[28px] leading-[1.22] tracking-[-0.25px] font-semibold text-on-surface text-balance">
               {t.heroTitle}

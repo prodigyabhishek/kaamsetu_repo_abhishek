@@ -31,7 +31,16 @@ interface BackendScheme {
 }
 
 // Load canonical scheme catalog strictly on the backend (43 Central + 28 States + 8 UTs)
-const SCHEMES_PATH = path.resolve(__dirname, 'backend-data', 'schemes.json');
+const SCHEMES_CANDIDATES = [
+  path.resolve(__dirname, 'backend-data', 'schemes.json'),
+  path.resolve(__dirname, 'backend-springboot', 'src', 'main', 'resources', 'data', 'schemes.json'),
+];
+const SCHEMES_PATH = SCHEMES_CANDIDATES.find((candidate) => fs.existsSync(candidate));
+if (!SCHEMES_PATH) {
+  throw new Error(
+    `Scheme catalog not found. Checked: ${SCHEMES_CANDIDATES.join(', ')}`
+  );
+}
 const BACKEND_SCHEMES: BackendScheme[] = JSON.parse(fs.readFileSync(SCHEMES_PATH, 'utf-8')) as BackendScheme[];
 
 function getGeminiClient(): GoogleGenAI | null {

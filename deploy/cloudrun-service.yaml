@@ -30,6 +30,10 @@ spec:
               value: ai-studio-a6ed21b6-4a35-47d1-aa8a-b47607f72c00
             - name: GCS_BUCKET_NAME
               value: YOUR_TRANSIENT_GCS_BUCKET
+            # Optional: comma-separated extra cross-origin URLs (no trailing slash).
+            # Same-origin requests on your Cloud Run / custom domain work automatically.
+            - name: CORS_ALLOWED_ORIGINS
+              value: ""
             - name: GEMINI_API_KEY
               valueFrom:
                 secretKeyRef:

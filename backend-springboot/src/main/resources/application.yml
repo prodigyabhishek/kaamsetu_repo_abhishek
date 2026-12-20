@@ -27,4 +27,6 @@ kaamsetu:
     firestore-database-id: ${FIRESTORE_DATABASE_ID:(default)}
     gcs-bucket: ${GCS_BUCKET_NAME:}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+    # Comma-separated extra cross-origin origins (e.g. for local Vite dev or separate frontend).
+    # Same-origin requests on Cloud Run / custom domains work automatically without listing them here.
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
