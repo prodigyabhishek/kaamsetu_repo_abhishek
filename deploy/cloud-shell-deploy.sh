@@ -26,6 +26,43 @@ gcloud config set project "$PROJECT_ID"
 
 gcloud auth list
 
+if [[ ! -f firebase-applet-config.json ]]; then
+  echo "firebase-applet-config.json is absent."
+  echo "Enter the Firebase Web app configuration for $PROJECT_ID."
+  read -rp "Firebase Web app ID: " FIREBASE_APP_ID
+  read -rp "Firebase browser API key: " FIREBASE_API_KEY
+  read -rp "OAuth client ID (optional): " FIREBASE_OAUTH_CLIENT_ID
+  read -rp "reCAPTCHA site key (optional): " FIREBASE_RECAPTCHA_SITE_KEY
+
+  if [[ -z "$FIREBASE_APP_ID" || -z "$FIREBASE_API_KEY" ]]; then
+    echo "Firebase Web app ID and browser API key are required." >&2
+    exit 1
+  fi
+
+  python3 - "$PROJECT_ID" "$FIREBASE_APP_ID" "$FIREBASE_API_KEY" \
+    "$FIREBASE_OAUTH_CLIENT_ID" "$FIREBASE_RECAPTCHA_SITE_KEY" "$FIRESTORE_DB" <<'PY'
+import json
+import sys
+
+project_id, app_id, api_key, oauth_client_id, recaptcha_site_key, firestore_db = sys.argv[1:]
+config = {
+    "projectId": project_id,
+    "appId": app_id,
+    "apiKey": api_key,
+    "authDomain": f"{project_id}.firebaseapp.com",
+    "firestoreDatabaseId": firestore_db,
+    "storageBucket": f"{project_id}.firebasestorage.app",
+    "messagingSenderId": app_id.split(":")[1].split(":")[0] if ":" in app_id else "",
+    "measurementId": "",
+    "oAuthClientId": oauth_client_id,
+    "recaptchaSiteKey": recaptcha_site_key,
+}
+with open("firebase-applet-config.json", "w", encoding="utf-8") as handle:
+    json.dump(config, handle, indent=2)
+    handle.write("\n")
+PY
+fi
+
 gcloud services enable \
   cloudbuild.googleapis.com \
   run.googleapis.com \
